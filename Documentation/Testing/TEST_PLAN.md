@@ -12,10 +12,13 @@ A feature is complete only when: requirement + evidence documented; every requir
 ```
 cd platform && export PATH=/home/user/.dotnet:$PATH
 dotnet test platform.slnx -c Release --nologo
-# expect: 69/69 + 49/49 = 118/118 passed  (Platform.Tests.dll + Platform.DuckSoup.Tests.dll)
+# expect: 108/108 + 49/49 = 157/157 passed (Platform.Tests.dll + Platform.DuckSoup.Tests.dll)
 ```
 
-### Platform.Tests — 69 tests (platform @ 8e737c1)
+### Platform.Tests — 108 tests (platform @ 6db6895)
+- `RegistryAndCommandTests` (39) — `IdempotencyKeyTests` (format/uniqueness/prefix rules/oversize rejection), `RegistrySnapshotTests` (version stamp, ordering, duplicate/invalid-ID rejection), `PanelCommandPolicyTests` (structural validation incl. clock-skew bound, audit-trail factory), `ActivationStatePolicyTests` (all 12 §10 RequiredAction strings, apply/pending/failed transitions), `AuditEventTests` (denial reasons mandatory, factories preserve references).
+- `PanelAuthorizationTests` — ADMIN-009 RBAC matrix: all 9 customer-scope + 7 central-scope permissions, both tenant-isolation directions, session expiry ordering, mandatory deny reasons.
+- `LicensePolicyTests` — ADMIN-016 license state machine (transition matrix incl. terminal states), time-based expiry, usability gate, SHA-256-only key references.
 - `PanelAuthorizationTests` — ADMIN-009 RBAC matrix: all 9 customer-scope + 7 central-scope permissions, both tenant-isolation directions, session expiry ordering, mandatory deny reasons.
 - `LicensePolicyTests` — ADMIN-016 license state machine (transition matrix incl. terminal states), time-based expiry, usability gate, SHA-256-only key references.
 - `ContractsTests` — contract record semantics (`ActionRequestSnapshot` terminal-status/reason rules).
@@ -53,6 +56,18 @@ dotnet test platform.slnx -c Release --nologo
 - Never claim success for a build/test/runtime action/DB migration unless it was actually executed and observed (AGENT.md §16). Test claims cite: suite, count, date, commit.
 - Flaky tests are fixed, not retried away (the 2026-12-27 write-through ordering flake was fixed by predicate assertions, not by re-running).
 - `TESTED` status requires this file (or the feature row) to carry the executed evidence.
+
+## 4b. Environment baseline re-verification (2026-12-28, exact commands)
+
+```
+cd ducksoup && dotnet clean DuckSoup.sln -c Release -v q --nologo && dotnet build DuckSoup.sln -c Release --nologo
+#   -> 717 Warning(s) / 0 Error(s)   (exact recorded baseline)
+cd plugins && dotnet clean plugins.sln -c Release -v q --nologo && dotnet build plugins.sln -c Release --nologo
+#   -> 40 Warning(s) / 0 Error(s)    (exact recorded baseline)
+python3 audit/tools/opcode_crosscheck.py
+#   -> DS=423 OV=461 matched=177 ds_only=246 ov_only=284
+```
+Gate re-verification with full evidence: `Documentation/Engineering/REPOSITORY_AUDIT.md` §10.
 
 ## 5. Update log
 

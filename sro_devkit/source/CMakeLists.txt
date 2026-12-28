@@ -17,3 +17,5 @@ add_subdirectory(tests)
 add_subdirectory(support)
 
 add_subdirectory(DevKit_DLL)
+
+add_subdirectory(ProductDLL)

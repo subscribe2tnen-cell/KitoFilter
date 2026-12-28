@@ -79,8 +79,28 @@ Branch/tag fetch: all remotes fetched with `git fetch --all --tags`. Tags: ducks
 
 ## 9. Next audit steps (tracked)
 
-- [ ] Deep SRO_DevKit §21 audit deliverables (`docs/audit/SRO_DEVKIT_*.md`, `docs/architecture/DEVKIT_INTEGRATION_STRATEGY.md`).
+- [x] Deep SRO_DevKit §21 audit deliverables (`docs/audit/SRO_DEVKIT_*.md`, `docs/architecture/DEVKIT_INTEGRATION_STRATEGY.md`) — completed 2026-12-27 (7 documents, deepening pass included).
 - [ ] Live-source verification pass of `_ExeGameServer` polling loop (thread, interval, transaction scope, error handling) in `AppManager.cpp` (partially read; to be completed with the §21/§4.2 passes).
 - [ ] NuGet audit + fix for B-7.
 - [x] B-4 package flow decided: product-owned local feed (`platform/feed`, nuget.config) for product modules; legacy plugin pins left as-is (documented drift).
 - [ ] Staging environment for B-1/B-2/B-3 (Windows VM spec + MSSQL + client/server binaries) — request/identify inputs.
+
+## 10. Gate re-verification (executed live, 2026-12-28)
+
+The §16 stop-gate (audits + catalog + matrices complete before feature coding) was **re-verified by execution**, not by assertion. All commands and counts below were run in this environment on 2026-12-28:
+
+| Gate item | Method | Result |
+|---|---|---|
+| Platform build/tests | `dotnet test platform/platform.slnx -c Release` | **74/74 PASS** (25 + 49) @ platform 88763d8 |
+| DuckSoup core baseline | clean rebuild `DuckSoup.sln -c Release` | **0 errors / 717 warnings** (exact baseline match) |
+| Plugins baseline | clean rebuild `plugins.sln -c Release` | **0 errors / 40 warnings** (exact baseline match) |
+| Opcode collision audit | `audit/tools/opcode_crosscheck.py` | `DS=423 OV=461 matched=177 ds_only=246 ov_only=284` (matches recorded run) |
+| Clone integrity | `git status --porcelain` ×5 | all clean @ pinned HEADs (0919317 / c4fd142 / 5474aa6 / 3766fcf / 88763d8) |
+| §6 Feature Catalog | unique-ID count from table rows | **196 unique IDs** (13 domains) |
+| §7 Matrices | `FEATURE_SIDE_DEPENDENCY_MATRIX.md` sections | main 23-dimension matrix + **all 8 companion matrices** present; stop gate SATISFIED (2026-12-27 baseline) |
+| §15 artifacts | presence loop | **23/23 present** |
+| Migration registry | `DATABASE_MIGRATIONS.md` + `platform/migrations/` | 0001 + rollback present (B-2: not executed) |
+| Blockers | §6 of `AGENT_STATUS.md`, rows above | B-1…B-7 current; B-4 PARTIALLY RESOLVED; others unchanged |
+
+**OpenVSRO handling (per directive "do not modify OpenVSRO")**: the archive at `research/OpenVSRO-native-intelligence/` received **zero writes** from this session. Finding recorded honestly: its sparse-clone `.git` directory is **absent** (git commands resolve to the parent workspace repo), so provenance is maintained by fingerprint, not git: **57 files**, `PROVENANCE.md` SHA-256 prefix `91df3f6011256eec`. The archive stays out of the GitHub export (`.gitignore` `/research/`, B-5). Re-establishing a verifiable git pin requires re-cloning (network) — flagged as a follow-up, not silently assumed.
+

@@ -23,7 +23,7 @@
 | 15 | DDJ | P | Stock DDJ reuse verified in examples (`sys_button.ddj`, `int_window_`, `com_bg_tile_b.ddj`); new-art generation tooling N | — | CLIENT-001, PLAYER-* |
 | 16 | Customer Management Panel | N | Not started; boundaries per AGENT.md §3.3/`CUSTOMER_AND_CENTRAL_PANEL_BOUNDARIES.md` (§15 artifact, to be authored) | 8,18 | ADMIN-*, SEC-* |
 | 17 | Central Admin Panel | N | Not started; boundaries per AGENT.md §3.4 | 8,18 | ADMIN-016 |
-| 18 | API/control contracts | P | `Platform.Contracts` contracts-v1 E (FeatureId regex, SettingDescriptor/Snapshot, ActionContract, ActivationMode — `platform/src/Platform.Contracts/Contracts.cs`, 25/25 tests) | — | all |
+| 18 | API/control contracts | P | `Platform.Contracts` contracts-v1 E (FeatureId regex, SettingDescriptor/Snapshot, ActionContract, ActivationMode, persistence snapshots, **CMP/CAP panel contracts @ 8e737c1** — suite 118/118) | — | all |
 | 19 | SignalR/realtime transport | ? | Decision pending; Watson (HTTP) dep exists in DuckSoup; SignalR not yet referenced in any repo → justified separately when selected | 1,16,17 | ADMIN-005/012/014, SEC-020, NET-009 |
 | 20 | Scheduler/automation | P | Quartz verified dep in DuckSoup; ExampleEvent plugin exists; schedule store N | 1,8 | EVT-001, AUTO-001/007 |
 | 21 | Analytics/logging | P | `filter.AuditRecord`+2 indexes E (migration 0001); log pipeline N | 8 | DATA-004/005/006, ADMIN-010 |
@@ -67,9 +67,9 @@ Hard dependencies called out in catalog rows: every `MP`/`CA`-marked row depends
 | Scheduler | P | Quartz dep E; store N | EVT-001, AUTO-001/007/010 |
 | Hook registry | N | verified hook targets where applicable (DevKit `Util.cpp`; ServerAddon actions) | AUTO-003, ITEM-020 |
 | Policy/ban store | N | F tables planned | SEC-006/015 |
-| Customer/license store | E (designed) | `filter.Customer`, `filter.LicenseRef` (SHA-256 hash only) | ADMIN-016, SEC-017 |
+| Customer/license store | P | `filter.Customer`, `filter.LicenseRef` (SHA-256 hash only); **contract layer E @ platform 8e737c1**: `CustomerInstallation`, `LicenseEntitlement` state machine (Revoked/Expired terminal), `LicensePolicy.CheckUsable`, `LicenseKeyReference.FromKey` | ADMIN-016, SEC-017 |
 | Realtime transport | ? | decision pending (NET-009) | ADMIN-005/012/014, SEC-020 |
-| RBAC | N | JWT dep E in DuckSoup | ADMIN-009, SEC-016 |
+| RBAC | P | JWT dep E in DuckSoup; **contract layer E @ platform 8e737c1**: `PanelPermission` (16 perms), `OperatorPrincipal`, `PanelAuthorization.Decide` (tenant isolation + session expiry, injectable clock; 44 tests) | ADMIN-009, SEC-016 |
 | Config versioning/rollback | N | over SettingDefinition/Value | ADMIN-003 |
 | Installer/updater | N | §15 Release skeletons | DIAG-006/007 |
 | Test harness | P | xUnit 25/25 E; VSRO fixtures N | all |

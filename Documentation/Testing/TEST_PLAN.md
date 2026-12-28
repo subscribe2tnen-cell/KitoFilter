@@ -12,10 +12,12 @@ A feature is complete only when: requirement + evidence documented; every requir
 ```
 cd platform && export PATH=/home/user/.dotnet:$PATH
 dotnet test platform.slnx -c Release --nologo
-# expect: 25/25 + 49/49 = 74/74 passed   (Platform.Tests.dll + Platform.DuckSoup.Tests.dll)
+# expect: 69/69 + 49/49 = 118/118 passed  (Platform.Tests.dll + Platform.DuckSoup.Tests.dll)
 ```
 
-### Platform.Tests — 25 tests (platform @ 88763d8)
+### Platform.Tests — 69 tests (platform @ 8e737c1)
+- `PanelAuthorizationTests` — ADMIN-009 RBAC matrix: all 9 customer-scope + 7 central-scope permissions, both tenant-isolation directions, session expiry ordering, mandatory deny reasons.
+- `LicensePolicyTests` — ADMIN-016 license state machine (transition matrix incl. terminal states), time-based expiry, usability gate, SHA-256-only key references.
 - `ContractsTests` — contract record semantics (`ActionRequestSnapshot` terminal-status/reason rules).
 - `MigrationCatalogTests : IDisposable` — migration catalog integrity.
 - `MigrationRunnerTests` — migration runner behavior.

@@ -213,6 +213,58 @@ public sealed class FilterDbPersistence : IPersistence
         };
     }
 
+    // Registry-seeding insert (idempotent per FeatureId). Unlike FeatureInsertSql (setting-scope
+    // default mode 11), this carries the catalog's feature-level activation mode and enabled flag
+    // from the FeatureRegistryEntry contract (contracts-v1). Tier/Owner are not 0001 columns —
+    // persisting them is an additive candidate for a future migration; not invented here.
+    public static string FeatureDefinitionRegistryInsertSql { get; } =
+        "IF NOT EXISTS (SELECT 1 FROM filter.FeatureDefinition WHERE FeatureId = @FeatureId) " +
+        "INSERT INTO filter.FeatureDefinition (FeatureId, Name, Domain, Description, IsEnabled, ActivationMode) " +
+        "VALUES (@FeatureId, @FeatureName, @Domain, @Description, @IsEnabled, @ActivationMode);";
+
+    /// <summary>Maps one catalog entry into FeatureDefinition parameters (Domain derived from the ID prefix).</summary>
+    public static List<(string Name, object? Value)> BuildRegistryEntryParameters(FeatureRegistryEntry entry)
+    {
+        int dash = entry.FeatureId.IndexOf('-');
+        string domain = dash > 0 ? entry.FeatureId[..dash] : "DIAG";
+
+        return new List<(string Name, object? Value)>
+        {
+            ("@FeatureId", entry.FeatureId),
+            ("@FeatureName", entry.DisplayName),
+            ("@Domain", domain),
+            ("@Description", entry.Description),
+            ("@IsEnabled", entry.EnabledByDefault ? 1 : 0),
+            ("@ActivationMode", (byte)entry.ActivationMode),
+        };
+    }
+
+    /// <summary>
+    /// Seeds filter.FeatureDefinition from a validated registry snapshot (one idempotent insert
+    /// per entry, single transaction). Callers should run RegistrySnapshot.Validate() first.
+    /// </summary>
+    public async Task<PersistenceOutcome> SaveRegistrySnapshotAsync(RegistrySnapshot snapshot, CancellationToken cancellationToken)
+    {
+        try
+        {
+            await using var connection = new SqlConnection(_connectionString);
+            await connection.OpenAsync(cancellationToken);
+            await using var transaction = (SqlTransaction)await connection.BeginTransactionAsync(cancellationToken);
+
+            foreach (FeatureRegistryEntry entry in snapshot.Entries)
+            {
+                await ExecuteAsync(connection, transaction, FeatureDefinitionRegistryInsertSql, BuildRegistryEntryParameters(entry), cancellationToken);
+            }
+
+            await transaction.CommitAsync(cancellationToken);
+            return PersistenceOutcome.Ok();
+        }
+        catch (Exception ex)
+        {
+            return PersistenceOutcome.Fail(ex.Message);
+        }
+    }
+
     private static string DomainOf(string featureId)
     {
         int dash = featureId.IndexOf('-');

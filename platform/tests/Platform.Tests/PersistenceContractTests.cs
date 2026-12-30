@@ -174,6 +174,75 @@ public class AuditPersistenceMappingTests
     }
 }
 
+public class RegistrySeedingTests
+{
+    private static FeatureRegistryEntry Entry(string featureId = "AUTO-011", string displayName = "Auto Notice", bool enabled = true)
+        => new()
+        {
+            FeatureId = featureId,
+            DisplayName = displayName,
+            Owner = ComponentOwner.DuckSoupPlugin,
+            ActivationMode = ActivationMode.FILTER_RESTART,
+            Description = "periodic gateway notice broadcaster",
+            EnabledByDefault = enabled,
+        };
+
+    [Fact]
+    public void RegistryEntry_Parameters_MappingComplete()
+    {
+        List<(string Name, object? Value)> parameters = FilterDbPersistence.BuildRegistryEntryParameters(Entry());
+
+        Assert.Equal(6, parameters.Count);
+        Assert.Contains(parameters, p => p.Name == "@FeatureId" && Equals(p.Value, "AUTO-011"));
+        Assert.Contains(parameters, p => p.Name == "@FeatureName" && Equals(p.Value, "Auto Notice"));
+        Assert.Contains(parameters, p => p.Name == "@Domain" && Equals(p.Value, "AUTO"));      // domain derived from ID prefix
+        Assert.Contains(parameters, p => p.Name == "@Description" && Equals(p.Value, "periodic gateway notice broadcaster"));
+        Assert.Contains(parameters, p => p.Name == "@IsEnabled" && Equals(p.Value, 1));
+        Assert.Contains(parameters, p => p.Name == "@ActivationMode" && Equals(p.Value, (byte)ActivationMode.FILTER_RESTART));
+    }
+
+    [Fact]
+    public void RegistryEntry_Parameters_DisabledFeature_AndUnknownPrefixDomain()
+    {
+        List<(string Name, object? Value)> parameters = FilterDbPersistence.BuildRegistryEntryParameters(
+            Entry(featureId: "ZZZ-009", displayName: "Odd", enabled: false));
+
+        Assert.Contains(parameters, p => p.Name == "@IsEnabled" && Equals(p.Value, 0));
+        Assert.Contains(parameters, p => p.Name == "@Domain" && Equals(p.Value, "ZZZ"));
+    }
+
+    [Fact]
+    public void RegistryEntry_Parameters_NoDash_FallsBackToDiag()
+    {
+        List<(string Name, object? Value)> parameters = FilterDbPersistence.BuildRegistryEntryParameters(Entry(featureId: "ORPHAN"));
+
+        Assert.Contains(parameters, p => p.Name == "@Domain" && Equals(p.Value, "DIAG"));
+    }
+
+    [Fact]
+    public void RegistryInsertSql_IsIdempotent_AndReferencesOnlyFeatureDefinitionColumns()
+    {
+        string sql = FilterDbPersistence.FeatureDefinitionRegistryInsertSql;
+        Assert.Contains("IF NOT EXISTS", sql);                       // seeding must be re-runnable
+        Assert.DoesNotContain("DROP", sql);
+        Assert.DoesNotContain("SRO_VT", sql);
+
+        string columnList = sql[sql.IndexOf('(')..sql.IndexOf("VALUES")];
+        foreach (string column in new[] { "FeatureId", "Name", "Domain", "Description", "IsEnabled", "ActivationMode" })
+        {
+            Assert.Contains(column, columnList);
+        }
+    }
+
+    [Fact]
+    public void RegistrySnapshot_PreservesEntryCount_ForSeedingLoop()
+    {
+        RegistrySnapshot snapshot = RegistrySnapshot.Create(new[] { Entry(), Entry("NOTICE-011", "Other"), Entry("SEC-001", "Third") });
+        Assert.Equal(3, snapshot.Entries.Count);
+        Assert.Equal(new[] { "AUTO-011", "NOTICE-011", "SEC-001" }, snapshot.Entries.Select(e => e.FeatureId).ToArray()); // ordinal order = deterministic seed order
+    }
+}
+
 public class ActivationPersistenceMappingTests
 {
     private static readonly DateTimeOffset Now = new(2026, 12, 28, 12, 0, 0, TimeSpan.Zero);
@@ -230,5 +299,38 @@ public class ActivationPersistenceMappingTests
             descriptor, applied!.ToSnapshot(), record.ScopeType, record.ScopeId);
         Assert.Contains(after, p => p.Name == "@PendingActivation" && p.Value is null);       // pending cleared...
         Assert.Contains(after, p => p.Name == "@LastApplyResult" && Equals(p.Value, "applied")); // ...and honestly stamped
+    }
+
+    [Fact]
+    public async Task RegistrySave_AgainstUnreachableServer_FailsHonestly()
+    {
+        // B-2 boundary evidence: without a live SQL Server the save reports failure
+        // (Succeeded=false) instead of pretending success or throwing at the caller.
+        var persistence = new FilterDbPersistence("Server=127.0.0.1,1;Database=Filter;User Id=x;Password=y;Connect Timeout=1;Encrypt=False");
+        RegistrySnapshot snapshot = RegistrySnapshot.Create(new[]
+        {
+            new FeatureRegistryEntry { FeatureId = "AUTO-011", DisplayName = "Auto Notice", Owner = ComponentOwner.DuckSoupPlugin, ActivationMode = ActivationMode.FILTER_RESTART, EnabledByDefault = true },
+        });
+
+        PersistenceOutcome outcome = await persistence.SaveRegistrySnapshotAsync(snapshot, CancellationToken.None);
+
+        Assert.False(outcome.Succeeded);
+        Assert.False(string.IsNullOrWhiteSpace(outcome.Error));
+    }
+
+    [Fact]
+    public async Task AuditSave_AgainstUnreachableServer_FailsHonestly()
+    {
+        var persistence = new FilterDbPersistence("Server=127.0.0.1,1;Database=Filter;User Id=x;Password=y;Connect Timeout=1;Encrypt=False");
+        var audit = new AuditEvent
+        {
+            EventId = Guid.NewGuid(), EventUtc = Now, Category = AuditCategory.System, Outcome = AuditOutcome.Executed,
+            ActorType = AuditActorType.System, ActorOperatorId = "system", Detail = "startup",
+        };
+
+        PersistenceOutcome outcome = await persistence.SaveAuditEventAsync(audit, CancellationToken.None);
+
+        Assert.False(outcome.Succeeded);
+        Assert.False(string.IsNullOrWhiteSpace(outcome.Error));
     }
 }

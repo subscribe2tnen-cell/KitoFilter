@@ -23,6 +23,11 @@ public sealed class NullPersistence : IPersistence
         return Task.FromResult(PersistenceOutcome.Skip("persistence not configured"));
     }
 
+    public Task<PersistenceOutcome> SaveAuditEventAsync(AuditEvent auditEvent, CancellationToken cancellationToken)
+    {
+        return Task.FromResult(PersistenceOutcome.Skip("persistence not configured"));
+    }
+
     public Task<PersistenceOutcome> SaveActionRequestAsync(ActionRequestSnapshot request, CancellationToken cancellationToken)
     {
         return Task.FromResult(PersistenceOutcome.Skip("persistence not configured"));

@@ -16,6 +16,9 @@ public interface IPersistence
 
     /// <summary>Upserts one action request (IdempotencyKey is the natural key).</summary>
     Task<PersistenceOutcome> SaveActionRequestAsync(ActionRequestSnapshot request, CancellationToken cancellationToken);
+
+    /// <summary>Appends one audit event row (audit-event-v1). Denials and failures are audited too (§12).</summary>
+    Task<PersistenceOutcome> SaveAuditEventAsync(AuditEvent auditEvent, CancellationToken cancellationToken);
 }
 
 /// <summary>Outcome of one persistence operation — a save is only ever reported when it really happened.</summary>

@@ -14,6 +14,7 @@ public sealed class FakePersistence : IPersistence
 
     public List<(SettingDescriptor Descriptor, SettingSnapshot Snapshot, string ScopeType, string ScopeId)> Settings { get; } = new();
     public List<ActionRequestSnapshot> Actions { get; } = new();
+    public List<AuditEvent> Audits { get; } = new();
 
     public bool IsAvailable => true;
 
@@ -26,6 +27,12 @@ public sealed class FakePersistence : IPersistence
     public Task<PersistenceOutcome> SaveActionRequestAsync(ActionRequestSnapshot request, CancellationToken cancellationToken)
     {
         lock (_gate) Actions.Add(request);
+        return Task.FromResult(PersistenceOutcome.Ok());
+    }
+
+    public Task<PersistenceOutcome> SaveAuditEventAsync(AuditEvent auditEvent, CancellationToken cancellationToken)
+    {
+        lock (_gate) Audits.Add(auditEvent);
         return Task.FromResult(PersistenceOutcome.Ok());
     }
 }

@@ -12,10 +12,11 @@ A feature is complete only when: requirement + evidence documented; every requir
 ```
 cd platform && export PATH=/home/user/.dotnet:$PATH
 dotnet test platform.slnx -c Release --nologo
-# expect: 117/117 + 49/49 = 166/166 passed (Platform.Tests.dll + Platform.DuckSoup.Tests.dll)
+# expect: 128/128 + 49/49 = 177/177 passed (Platform.Tests.dll + Platform.DuckSoup.Tests.dll)
 ```
 
-### Platform.Tests — 117 tests (platform @ fec698a)
+### Platform.Tests — 128 tests (platform @ d0789a9)
+- `PanelCommandPipelineTests` (11) — composition seam: success path records the ledger Pending BEFORE the handler and settles Succeeded with the same RequestId; structural/clock-skew/authorization denials audit the quoted reason and create no ledger row; persistence-unavailable and ledger-pre-write-failure refuse execution honestly; handler exceptions become Failed results + Failed/DeadLettered ledger rows; Duplicate replay never overwrites the original row; lost audit writes surface in Notes and the result message (§12 never-silent rule).
 - `PersistenceContractTests` (9) — `MigrationContractTests` (real-repo migration discovery incl. rollback pairing; 0002 additivity + game-schema safety on statement text; `FilterDbSchema.AuditRecordColumns` ↔ migration-file drift guard), `AuditPersistenceMappingTests` (13-param audit mapping: ActorType→0001 varchar domain, Category/Outcome→0002 tinyints, `Action` = ActionId ?? `Category/FeatureId`; INSERT column list ⊆ schema contract; SQL-injection sentinel stays in parameters), `ActivationPersistenceMappingTests` (`SettingActivationRecord.ToSnapshot` pending semantics — null pending maps to IMMEDIATE truthfully; pending-apply round-trip into `BuildSettingParameters` shows `PendingActivation` mode → null + `LastApplyResult=applied`).
 - `RegistryAndCommandTests` (39) — `IdempotencyKeyTests` (format/uniqueness/prefix rules/oversize rejection), `RegistrySnapshotTests` (version stamp, ordering, duplicate/invalid-ID rejection), `PanelCommandPolicyTests` (structural validation incl. clock-skew bound, audit-trail factory), `ActivationStatePolicyTests` (all 12 §10 RequiredAction strings, apply/pending/failed transitions), `AuditEventTests` (denial reasons mandatory, factories preserve references).
 - `PanelAuthorizationTests` — ADMIN-009 RBAC matrix: all 9 customer-scope + 7 central-scope permissions, both tenant-isolation directions, session expiry ordering, mandatory deny reasons.

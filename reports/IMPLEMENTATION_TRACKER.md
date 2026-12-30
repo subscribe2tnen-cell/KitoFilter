@@ -37,3 +37,4 @@
 | Live DB / client / server runtime verification | BLOCKED (B-2, B-3) | `REPOSITORY_AUDIT.md` §7 |
 | Plugins stubs → real implementations (AutoNotice, DatabaseCommands) | IMPLEMENTED (0 err/40 warn — pre-existing only; compile-verified, live load BLOCKED B-3) | `plugins/AutoNotice/`, `plugins/DatabaseCommands/` |
 | Audit persistence + additive migration 0002 (Filter DB slice) | IMPLEMENTED (schema contract + parameterized save + 9 contract tests; DB execution BLOCKED B-2) | `platform/src/Platform.Database/FilterDbSchema.cs`, `platform/migrations/0002_*`, `DATABASE_MIGRATIONS.md` §2 |
+| PanelCommandPipeline seam (validate→authorize→ledger→execute→audit) | IMPLEMENTED (11 tests; refuse-to-execute-unrecorded; denials/failures audited) | `platform/src/Platform.Contracts/PanelCommandPipeline.cs` |

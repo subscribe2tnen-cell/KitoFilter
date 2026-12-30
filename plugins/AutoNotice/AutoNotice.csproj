@@ -8,6 +8,10 @@
     </PropertyGroup>
 
     <ItemGroup>
+      <None Include="deploy/plugin.json" Link="plugin.json" CopyToOutputDirectory="PreserveNewest" />
+    </ItemGroup>
+
+    <ItemGroup>
       <PackageReference Include="DuckSoup.API" Version="2.4.0-RELEASE" />
       <PackageReference Include="DuckSoup.Database" Version="2.3.0-RELEASE" />
       <PackageReference Include="DuckSoup.PacketLibrary" Version="2.2.2-RELEASE" />

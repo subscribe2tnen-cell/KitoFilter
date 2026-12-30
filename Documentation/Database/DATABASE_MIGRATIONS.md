@@ -23,6 +23,7 @@
 | Version | Name | Purpose | Forward script | Rollback script | Status |
 |---|---|---|---|---|---|
 | 0001 | `initial_filter_db` | Product Filter DB v1: `filter.FeatureDefinition`, `filter.FeatureRuntimeState`, `filter.SettingDefinition`, `filter.SettingValue` (with activation modes), `filter.AuditRecord` (+indexes), `filter.ActionRequest` (idempotency key, retry/dead-letter), `filter.PluginMetadata`, `filter.Customer`, `filter.LicenseRef`, journal `platform.__SchemaMigration` | `platform/migrations/0001_initial_filter_db.sql` | `platform/migrations/0001_initial_filter_db.rollback.sql` | `DESIGNED` — reviewed, unit-tested runner, **not yet DB-executed** |
+| 0002 | `add_audit_record_context` | **ADDITIVE only**: extends `filter.AuditRecord` with `AuditEvent` contract context columns — `Category`/`Outcome` (tinyint, defaults backfill 6/2), `ActorTenantId`, `TargetTenantId`, `FeatureId`, `IdempotencyKey` (ledger join) + indexes `IX_AuditRecord_Category_CreatedAt`, `IX_AuditRecord_Idempotency`. Never touches `SRO_VT_*` | `platform/migrations/0002_add_audit_record_context.sql` | `platform/migrations/0002_add_audit_record_context.rollback.sql` | `DESIGNED` — compile-reviewed, schema-drift guarded by tests (PersistenceContractTests), **not yet DB-executed** |
 
 Schema notes (all additive, product-owned only — never touches `SRO_VT_*` game data):
 - `SettingValue` distinguishes `SavedValue` / `EffectiveValue` / `PendingActivation` / `LastApplyResult` per AGENT.md §10 (saved ≠ effective).

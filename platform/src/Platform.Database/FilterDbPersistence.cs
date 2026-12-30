@@ -59,6 +59,15 @@ public sealed class FilterDbPersistence : IPersistence
         "ProcessedAtUtc = @ProcessedAtUtc, DeadLetterReason = @DeadLetterReason " +
         "WHERE IdempotencyKey = @IdempotencyKey;";
 
+    // AuditRecord base columns from 0001; Category/Outcome/tenant/FeatureId/IdempotencyKey
+    // context columns from 0002 (additive). Saving audit events requires 0002 applied — a
+    // missing column fails honestly via PersistenceOutcome.Fail (never silently skipped).
+    public static string AuditEventInsertSql { get; } =
+        "INSERT INTO filter.AuditRecord (ActorType, ActorId, Action, TargetType, TargetId, Detail, " +
+        "CreatedAtUtc, Category, Outcome, ActorTenantId, TargetTenantId, FeatureId, IdempotencyKey) " +
+        "VALUES (@ActorType, @ActorId, @Action, @TargetType, @TargetId, @Detail, @CreatedAtUtc, " +
+        "@Category, @Outcome, @ActorTenantId, @TargetTenantId, @FeatureId, @IdempotencyKey);";
+
     // ---- pure parameter builders (unit-testable without a database) ----
 
     public static List<(string Name, object? Value)> BuildFeatureParameters(SettingDescriptor descriptor, string featureName, string domain)
@@ -154,6 +163,54 @@ public sealed class FilterDbPersistence : IPersistence
         {
             return PersistenceOutcome.Fail(ex.Message);
         }
+    }
+
+    /// <summary>
+    /// Persists one AuditEvent (Platform.Contracts) to filter.AuditRecord. ActorType is
+    /// persisted as the 0001 varchar domain name; Category/Outcome as the 0002 tinyints.
+    /// The ledger join key (IdempotencyKey) is preserved for ActionRequest correlation (§12).
+    /// </summary>
+    public async Task<PersistenceOutcome> SaveAuditEventAsync(AuditEvent auditEvent, CancellationToken cancellationToken)
+    {
+        try
+        {
+            await using var connection = new SqlConnection(_connectionString);
+            await connection.OpenAsync(cancellationToken);
+            await using var transaction = (SqlTransaction)await connection.BeginTransactionAsync(cancellationToken);
+
+            await ExecuteAsync(connection, transaction, AuditEventInsertSql, BuildAuditEventParameters(auditEvent), cancellationToken);
+
+            await transaction.CommitAsync(cancellationToken);
+            return PersistenceOutcome.Ok();
+        }
+        catch (Exception ex)
+        {
+            return PersistenceOutcome.Fail(ex.Message);
+        }
+    }
+
+    public static List<(string Name, object? Value)> BuildAuditEventParameters(AuditEvent auditEvent)
+    {
+        string action = auditEvent.ActionId
+            ?? (auditEvent.FeatureId is not null ? $"{auditEvent.Category}/{auditEvent.FeatureId}" : auditEvent.Category.ToString());
+        string actorType = auditEvent.ActorType.ToString(); // 0001 varchar domain: Operator|Plugin|System|GameServer|Client
+
+        return new List<(string Name, object? Value)>
+        {
+            ("@ActorType", actorType),
+            ("@ActorId", auditEvent.ActorOperatorId),
+            ("@Action", action),
+            ("@TargetType", auditEvent.TargetTenantId is not null ? "Tenant" : null),
+            ("@TargetId", auditEvent.TargetTenantId),
+            ("@Detail", auditEvent.Detail),
+            ("@CreatedAtUtc", auditEvent.EventUtc.UtcDateTime),
+            ("@Category", (byte)auditEvent.Category),
+            ("@Outcome", (byte)auditEvent.Outcome),
+            ("@ActorTenantId", auditEvent.ActorTenantId),
+            ("@TargetTenantId", auditEvent.TargetTenantId),
+            ("@FeatureId", auditEvent.FeatureId),
+            ("@IdempotencyKey", auditEvent.IdempotencyKey),
+        };
     }
 
     private static string DomainOf(string featureId)

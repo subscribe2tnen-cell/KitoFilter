@@ -1,0 +1,4 @@
+{
+  "MainLibrary": "DatabaseCommands.dll",
+  "AutoStart": true
+}

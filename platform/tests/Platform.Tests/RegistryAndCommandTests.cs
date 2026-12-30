@@ -346,7 +346,7 @@ public class AuditEventTests
         var empty = new AuditEvent
         {
             EventId = Guid.NewGuid(), EventUtc = Now, Category = AuditCategory.System,
-            Outcome = AuditOutcome.Executed, ActorOperatorId = "op-1", Detail = "",
+            Outcome = AuditOutcome.Executed, ActorType = AuditActorType.System, ActorOperatorId = "op-1", Detail = "",
         };
         Assert.False(empty.Validate().Allowed);
 
@@ -360,7 +360,7 @@ public class AuditEventTests
         var evt = new AuditEvent
         {
             EventId = Guid.NewGuid(), EventUtc = Now, Category = AuditCategory.GatewayNotice,
-            Outcome = AuditOutcome.Executed, ActorOperatorId = "system", Detail = "notice injected (total=2)",
+            Outcome = AuditOutcome.Executed, ActorType = AuditActorType.Plugin, ActorOperatorId = "system", Detail = "notice injected (total=2)",
         };
         Assert.True(evt.Validate().Allowed, evt.Validate().Reason);
         Assert.NotEqual(Guid.Empty, evt.EventId);

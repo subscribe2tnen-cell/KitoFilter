@@ -12,10 +12,11 @@ A feature is complete only when: requirement + evidence documented; every requir
 ```
 cd platform && export PATH=/home/user/.dotnet:$PATH
 dotnet test platform.slnx -c Release --nologo
-# expect: 108/108 + 49/49 = 157/157 passed (Platform.Tests.dll + Platform.DuckSoup.Tests.dll)
+# expect: 117/117 + 49/49 = 166/166 passed (Platform.Tests.dll + Platform.DuckSoup.Tests.dll)
 ```
 
-### Platform.Tests — 108 tests (platform @ 6db6895)
+### Platform.Tests — 117 tests (platform @ fec698a)
+- `PersistenceContractTests` (9) — `MigrationContractTests` (real-repo migration discovery incl. rollback pairing; 0002 additivity + game-schema safety on statement text; `FilterDbSchema.AuditRecordColumns` ↔ migration-file drift guard), `AuditPersistenceMappingTests` (13-param audit mapping: ActorType→0001 varchar domain, Category/Outcome→0002 tinyints, `Action` = ActionId ?? `Category/FeatureId`; INSERT column list ⊆ schema contract; SQL-injection sentinel stays in parameters), `ActivationPersistenceMappingTests` (`SettingActivationRecord.ToSnapshot` pending semantics — null pending maps to IMMEDIATE truthfully; pending-apply round-trip into `BuildSettingParameters` shows `PendingActivation` mode → null + `LastApplyResult=applied`).
 - `RegistryAndCommandTests` (39) — `IdempotencyKeyTests` (format/uniqueness/prefix rules/oversize rejection), `RegistrySnapshotTests` (version stamp, ordering, duplicate/invalid-ID rejection), `PanelCommandPolicyTests` (structural validation incl. clock-skew bound, audit-trail factory), `ActivationStatePolicyTests` (all 12 §10 RequiredAction strings, apply/pending/failed transitions), `AuditEventTests` (denial reasons mandatory, factories preserve references).
 - `PanelAuthorizationTests` — ADMIN-009 RBAC matrix: all 9 customer-scope + 7 central-scope permissions, both tenant-isolation directions, session expiry ordering, mandatory deny reasons.
 - `LicensePolicyTests` — ADMIN-016 license state machine (transition matrix incl. terminal states), time-based expiry, usability gate, SHA-256-only key references.

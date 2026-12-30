@@ -176,6 +176,22 @@ public sealed record SettingActivationRecord
     public ActivationMode? PendingActivation { get; init; }
     public string? LastApplyResult { get; init; }
     public DateTimeOffset? LastApplyUtc { get; init; }
+
+    /// <summary>
+    /// Maps into the runtime-facing SettingSnapshot. A null PendingActivation maps to
+    /// IMMEDIATE — truthful, because IMMEDIATE is exactly the mode whose values are never
+    /// pending (they are effective at set time); a real pending boundary keeps its mode.
+    /// </summary>
+    public SettingSnapshot ToSnapshot()
+        => new()
+        {
+            SettingKey = SettingKey,
+            SavedValue = SavedValue,
+            EffectiveValue = EffectiveValue,
+            PendingActivation = PendingActivation.GetValueOrDefault(ActivationMode.IMMEDIATE),
+            LastApplyResult = LastApplyResult,
+            LastApplyAtUtc = LastApplyUtc,
+        };
 }
 
 /// <summary>Apply-boundary policy over SettingActivationRecord (AGENT.md §10 semantics).</summary>
@@ -251,6 +267,16 @@ public enum AuditOutcome : byte
     Failed = 3,
 }
 
+/// <summary>Source type of the audited operation — mirrors the 0001 AuditRecord.ActorType varchar domain (Operator|Plugin|System|GameServer|Client).</summary>
+public enum AuditActorType : byte
+{
+    Operator = 0,
+    Plugin = 1,
+    System = 2,
+    GameServer = 3,
+    Client = 4,
+}
+
 /// <summary>
 /// Audit payload for administrative and sensitive actions (§12). Carries identity, target
 /// tenant, feature/action references and the idempotency key so an audit row can be joined
@@ -262,6 +288,8 @@ public sealed record AuditEvent
     public required DateTimeOffset EventUtc { get; init; }
     public required AuditCategory Category { get; init; }
     public required AuditOutcome Outcome { get; init; }
+    /// <summary>Source of the event — persisted as the 0001 varchar domain via FilterDbPersistence.</summary>
+    public required AuditActorType ActorType { get; init; }
     public required string ActorOperatorId { get; init; }
     public string? ActorTenantId { get; init; }
     public string? TargetTenantId { get; init; }
@@ -280,6 +308,7 @@ public sealed record AuditEvent
             EventUtc = nowUtc,
             Category = category,
             Outcome = decision.Allowed ? AuditOutcome.Allowed : AuditOutcome.Denied,
+            ActorType = AuditActorType.Operator,
             ActorOperatorId = principal.OperatorId,
             ActorTenantId = principal.TenantId,
             TargetTenantId = targetTenantId,
@@ -301,6 +330,7 @@ public sealed record AuditEvent
                 PanelCommandStatus.Rejected => AuditOutcome.Denied,
                 _ => AuditOutcome.Failed,
             },
+            ActorType = AuditActorType.Operator,
             ActorOperatorId = request.OperatorId,
             ActorTenantId = request.OperatorTenantId,
             TargetTenantId = request.TargetTenantId,
@@ -314,6 +344,7 @@ public sealed record AuditEvent
     public AuthorizationDecision Validate()
     {
         if (EventId == Guid.Empty) return AuthorizationDecision.Deny("EventId empty");
+        if (!Enum.IsDefined(typeof(AuditActorType), ActorType)) return AuthorizationDecision.Deny("ActorType invalid");
         if (string.IsNullOrWhiteSpace(ActorOperatorId)) return AuthorizationDecision.Deny("ActorOperatorId empty");
         if (string.IsNullOrWhiteSpace(Detail)) return AuthorizationDecision.Deny("Detail empty");
         if (Outcome is AuditOutcome.Denied && string.IsNullOrWhiteSpace(Detail))

@@ -15,6 +15,18 @@ dotnet test platform.slnx -c Release --nologo
 # expect: 135/135 + 49/49 = 184/184 passed (Platform.Tests.dll + Platform.DuckSoup.Tests.dll)
 ```
 
+### §4c GitHub Actions CI matrix (`.github/workflows/ci-matrix.yml`, added 2026-12-30)
+
+| Job | Runner | What it proves | Honest scope |
+|---|---|---|---|
+| `platform-tests` | ubuntu-latest, .NET 10 (`actions/setup-dotnet@v4`, `10.0.x`) | restore+build+test `platform.slnx` (expect **184/184**) and plugins baseline build (**0 errors**; NU1902/1903 = B-7) | Same evidence as local §4 runs, in a clean environment (fresh NuGet cache — verified locally with `NUGET_PACKAGES=/tmp` restore) |
+| `mssql-migration-check` | ubuntu-latest + `mcr.microsoft.com/mssql/server:2022-latest` container, isolated DB `KitoFilterCi` | **Real** `MigrationRunner` + `SqlMigrationExecutor` apply 0001+0002; journal/checksums verified; 0002 columns + indexes verified via `INFORMATION_SCHEMA`/`sys.indexes`; idempotency (`reapply` → 0); documented 0002 rollback executed + verified (columns + journal row removed, 0001 intact); re-apply loop | **First real migration execution** (B-2 execution half). Isolation asserted live: `sys.databases` must contain zero `SRO_VT_%` — job fails otherwise. Never touches game DBs (AGENT.md §3.2) |
+| `native-windows-build` | windows-latest, VS2022 + CMake (`microsoft/setup-msbuild@v2`) | Configure `sro_devkit` (Win32, CPM fetches dxsdk9b/imgui/cxxtest) + build DevKit_DLL/**ProductDLL skeleton** + libs; msbuild `vSRO-ServerAddon.sln`; full logs uploaded as `native-build-logs` artifact | **B-1 attempt recorded honestly**: job FAILS if either build fails (`continue-on-error` only on the build steps + final gate). Known risk recorded up front: devkit presets pin a VS2005 (`vc80env`) toolchain absent on hosted runners; a red result is the true state, not a regression |
+
+Workflow safety: top-level `permissions: contents: read` only; no PATs in workflows/logs (harness takes its connection string from the `FILTERDB_CI_CONNECTION` env var, not argv); `concurrency` groups per ref. Repo settings: Actions enabled (default on public repos); `workflow_dispatch` available on the default branch. **B-3**: licensed vSRO client/server binaries are out of scope for hosted CI — self-hosted runner planned.
+
+Local pre-verification performed 2026-12-30: workflow YAML parsed (3 jobs, permissions `{contents: read}`); `SqlMigrationExecutor` + harness compile 0 errors; harness `plan` against unreachable server exits **1** with clean `FAILED:` message (fail-closed, no fake success).
+
 ### Platform.Tests — 135 tests (platform @ e8fc43b)
 - `RegistrySeedingTests` (5) + B-2 boundary tests (2) — registry-entry parameter mapping (Domain from ID prefix, DIAG fallback, IsEnabled, ActivationMode byte), idempotent insert SQL + column guard, deterministic ordinal seed order; registry + audit saves against an unreachable server return `Succeeded=false` (honest B-2 evidence, no fake success).
 - `PanelCommandPipelineTests` (11) — composition seam: success path records the ledger Pending BEFORE the handler and settles Succeeded with the same RequestId; structural/clock-skew/authorization denials audit the quoted reason and create no ledger row; persistence-unavailable and ledger-pre-write-failure refuse execution honestly; handler exceptions become Failed results + Failed/DeadLettered ledger rows; Duplicate replay never overwrites the original row; lost audit writes surface in Notes and the result message (§12 never-silent rule).

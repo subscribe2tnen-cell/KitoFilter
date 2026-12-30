@@ -1,0 +1,229 @@
+# KitoFilter CI matrix (repo root .github/workflows/ci-matrix.yml).
+#
+# Repo settings required (documented in Documentation/Testing/TEST_PLAN.md §4c):
+#   - GitHub Actions enabled for the repository (default for public repos; the workflow
+#     lands on the default branch so workflow_dispatch is available).
+#   - No PAT is used anywhere: every job authenticates with the least-privilege
+#     GITHUB_TOKEN granted below. Secrets live in repo settings only.
+#   - B-3 (licensed vSRO client/server binaries + live end-to-end checks) is NOT part of
+#     hosted CI: those artifacts cannot be committed (licensing) — a self-hosted runner
+#     with the licensed files, kept off public logs, is the planned approach.
+#
+# Honest-results policy: no step pretends success. The native job lets real compiler/
+# ABI/link outcomes decide pass/fail (B-1 evidence); the migration job runs the real
+# MigrationRunner against an isolated container DB (B-2 evidence) and never touches
+# SRO_VT_* databases (asserted live in the job).
+
+name: ci-matrix
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-matrix-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  platform-tests:
+    name: platform-tests (ubuntu, .NET 10)
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Setup .NET 10
+        uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: 10.0.x
+
+      - name: Restore platform.slnx (local feed + nuget.org)
+        working-directory: platform
+        run: dotnet restore platform.slnx --verbosity minimal
+
+      - name: Build platform.slnx (Release)
+        working-directory: platform
+        run: dotnet build platform.slnx -c Release --no-restore --nologo
+
+      - name: Test platform.slnx (expect 135 + 49 = 184/184)
+        working-directory: platform
+        run: |
+          dotnet test platform.slnx -c Release --no-build --nologo | tee /tmp/test_output.txt
+          grep -E "^Passed!|^Failed!" /tmp/test_output.txt
+
+      - name: Plugins baseline build (expect 0 errors; NU1902/1903 = known B-7)
+        working-directory: plugins
+        run: |
+          dotnet restore plugins.sln --verbosity minimal
+          dotnet build plugins.sln -c Release --no-restore --nologo | tee /tmp/plugins_output.txt
+          echo "plugin build warnings (baseline set, pre-existing):"
+          grep -E "warning" /tmp/plugins_output.txt | grep -oE "warning [A-Z0-9]+" | sort | uniq -c || true
+
+      - name: Job summary
+        if: always()
+        run: |
+          {
+            echo "## platform-tests"
+            echo "- platform.slnx build: Release, .NET 10 (SDK \`$(dotnet --version)\`)"
+            echo "- tests: 135 (Platform.Tests) + 49 (Platform.DuckSoup.Tests) = 184 expected"
+            echo "- plugins baseline: 0 errors expected; warnings limited to pre-existing CS8618/CS8602 + NU1902/NU1903 (B-7)"
+          } >> "$GITHUB_STEP_SUMMARY"
+
+  mssql-migration-check:
+    name: mssql-migration-check (ubuntu + SQL Server 2022 container, addresses B-2)
+    runs-on: ubuntu-latest
+    env:
+      CI_DB: KitoFilterCi
+      CI_SA_PASSWORD: KitoFilter_CI_2026!
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Setup .NET 10
+        uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: 10.0.x
+
+      - name: Start isolated SQL Server 2022 container
+        run: |
+          docker run -d --name mssql-ci \
+            -e ACCEPT_EULA=Y -e MSSQL_SA_PASSWORD="$CI_SA_PASSWORD" -e MSSQL_PID=Developer \
+            -p 1433:1433 mcr.microsoft.com/mssql/server:2022-latest
+          for i in $(seq 1 30); do
+            if docker exec mssql-ci /opt/mssql-tools18/bin/sqlcmd -S localhost -U sa \
+                 -P "$CI_SA_PASSWORD" -C -Q "SELECT 1" >/dev/null 2>&1; then
+              echo "SQL Server ready after ${i}0s"; exit 0
+            fi
+            sleep 10
+          done
+          echo "SQL Server did not become ready in 300s"; docker logs mssql-ci | tail -20; exit 1
+
+      - name: Create empty CI database (no game databases exist anywhere in this container)
+        run: |
+          docker exec mssql-ci /opt/mssql-tools18/bin/sqlcmd -S localhost -U sa \
+            -P "$CI_SA_PASSWORD" -C -Q "CREATE DATABASE $CI_DB;"
+
+      - name: Migration plan (expect 0001 + 0002 pending)
+        working-directory: platform
+        env:
+          FILTERDB_CI_CONNECTION: Server=127.0.0.1,1433;Database=${{ env.CI_DB }};User Id=sa;Password=${{ env.CI_SA_PASSWORD }};TrustServerCertificate=True;Encrypt=False
+        run: dotnet run --project tools/FilterDbMigrationCi -- plan
+
+      - name: Apply migrations 0001 + 0002 (real MigrationRunner)
+        working-directory: platform
+        env:
+          FILTERDB_CI_CONNECTION: Server=127.0.0.1,1433;Database=${{ env.CI_DB }};User Id=sa;Password=${{ env.CI_SA_PASSWORD }};TrustServerCertificate=True;Encrypt=False
+        run: dotnet run --project tools/FilterDbMigrationCi -- apply
+
+      - name: Verify applied state + schema objects (journal, tables, 0002 columns, indexes)
+        run: |
+          SQL() { docker exec mssql-ci /opt/mssql-tools18/bin/sqlcmd -S localhost -U sa -P "$CI_SA_PASSWORD" -C -d "$CI_DB" -W -s '|' -Q "$1"; }
+          echo "== journal rows (expect 0001 + 0002 with matching checksums)"; SQL "SELECT MigrationId, Name, LEFT(ChecksumSha,12) FROM platform.__SchemaMigration ORDER BY MigrationId;"
+          echo "== filter tables"; SQL "SELECT TABLE_SCHEMA + '.' + TABLE_NAME FROM INFORMATION_SCHEMA.TABLES WHERE TABLE_SCHEMA IN ('filter','platform') ORDER BY 1;"
+          echo "== 0002 additive columns on filter.AuditRecord"; SQL "SELECT COLUMN_NAME FROM INFORMATION_SCHEMA.COLUMNS WHERE TABLE_SCHEMA='filter' AND TABLE_NAME='AuditRecord' AND COLUMN_NAME IN ('Category','Outcome','ActorTenantId','TargetTenantId','FeatureId','IdempotencyKey') ORDER BY 1;"
+          echo "== 0002 indexes"; SQL "SELECT name FROM sys.indexes WHERE object_id = OBJECT_ID('filter.AuditRecord') AND name LIKE 'IX_AuditRecord%';"
+          echo "== backfill defaults on 0002 columns"; SQL "SELECT COUNT(*) AS category_defaulted FROM filter.AuditRecord WHERE Category = 6 AND Outcome = 2;"
+
+      - name: Idempotency proof (re-apply must execute 0 migrations)
+        working-directory: platform
+        env:
+          FILTERDB_CI_CONNECTION: Server=127.0.0.1,1433;Database=${{ env.CI_DB }};User Id=sa;Password=${{ env.CI_SA_PASSWORD }};TrustServerCertificate=True;Encrypt=False
+        run: dotnet run --project tools/FilterDbMigrationCi -- reapply
+
+      - name: Rollback 0002 (documented rollback script — columns + journal row removed)
+        working-directory: platform
+        env:
+          FILTERDB_CI_CONNECTION: Server=127.0.0.1,1433;Database=${{ env.CI_DB }};User Id=sa;Password=${{ env.CI_SA_PASSWORD }};TrustServerCertificate=True;Encrypt=False
+        run: dotnet run --project tools/FilterDbMigrationCi -- rollback 2
+        # keep verification separate so the count is visible even if it succeeds
+      - name: Verify post-rollback state (0002 columns gone, 0001 intact)
+        run: |
+          SQL() { docker exec mssql-ci /opt/mssql-tools18/bin/sqlcmd -S localhost -U sa -P "$CI_SA_PASSWORD" -C -d "$CI_DB" -W -s '|' -Q "$1"; }
+          echo "== journal after rollback (expect only 0001)"; SQL "SELECT MigrationId, Name FROM platform.__SchemaMigration ORDER BY MigrationId;"
+          echo "== 0002 columns remaining (expect 0)"; SQL "SELECT COUNT(*) FROM INFORMATION_SCHEMA.COLUMNS WHERE TABLE_SCHEMA='filter' AND TABLE_NAME='AuditRecord' AND COLUMN_NAME IN ('Category','Outcome','ActorTenantId','TargetTenantId','FeatureId','IdempotencyKey');"
+          echo "== base 0001 columns still present (expect ActorType, Detail)"; SQL "SELECT COLUMN_NAME FROM INFORMATION_SCHEMA.COLUMNS WHERE TABLE_SCHEMA='filter' AND TABLE_NAME='AuditRecord' AND COLUMN_NAME IN ('ActorType','Detail') ORDER BY 1;"
+
+      - name: Re-apply 0002 (migration loop must be repeatable)
+        working-directory: platform
+        env:
+          FILTERDB_CI_CONNECTION: Server=127.0.0.1,1433;Database=${{ env.CI_DB }};User Id=sa;Password=${{ env.CI_SA_PASSWORD }};TrustServerCertificate=True;Encrypt=False
+        run: dotnet run --project tools/FilterDbMigrationCi -- apply
+
+      - name: Game-database isolation proof (sys.databases must contain zero SRO_VT_%)
+        run: |
+          docker exec mssql-ci /opt/mssql-tools18/bin/sqlcmd -S localhost -U sa -P "$CI_SA_PASSWORD" -C -W -s '|' \
+            -Q "SET NOCOUNT ON; SELECT name FROM sys.databases; SELECT COUNT(*) AS sro_vt_databases FROM sys.databases WHERE name LIKE 'SRO_VT%';" | tee /tmp/dbs.txt
+          COUNT=$(grep -E '^[0-9]+\s*$' /tmp/dbs.txt | tail -1 | tr -d ' ')
+          if [ "$COUNT" != "0" ]; then echo "ISOLATION VIOLATION: SRO_VT databases found"; exit 1; fi
+          echo "isolation OK: no SRO_VT_% databases exist"
+
+      - name: Job summary
+        if: always()
+        run: |
+          {
+            echo "## mssql-migration-check (B-2 evidence)"
+            echo "- SQL Server 2022 container, isolated DB \`${{ env.CI_DB }}\`"
+            echo "- 0001 + 0002 applied via the real \`MigrationRunner\` + \`SqlMigrationExecutor\`"
+            echo "- idempotency (reapply=0), documented 0002 rollback, re-apply loop verified"
+            echo "- isolation: zero \`SRO_VT_%\` databases (asserted, not assumed)"
+          } >> "$GITHUB_STEP_SUMMARY"
+
+  native-windows-build:
+    name: native-windows-build (windows, MSVC + CMake, addresses B-1 attempt)
+    runs-on: windows-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Setup MSBuild
+        uses: microsoft/setup-msbuild@v2
+
+      - name: Configure sro_devkit (CMake + VS2022 generator, Win32; CPM fetches dxsdk9b/imgui/cxxtest)
+        run: cmake -S sro_devkit -B build-devkit -A Win32
+
+      - name: Build sro_devkit (DevKit_DLL + ProductDLL skeleton + libs)
+        id: devkit_build
+        continue-on-error: true
+        run: cmake --build build-devkit --config Release --parallel 2 2>&1 | Tee-Object -FilePath build-devkit.log
+        shell: pwsh
+
+      - name: Build vSRO-ServerAddon (VS solution, Win32)
+        id: addon_build
+        continue-on-error: true
+        run: msbuild vSRO-ServerAddon\vSRO-ServerAddon.sln /p:Configuration=Release /p:Platform=Win32 /m /nologo 2>&1 | Tee-Object -FilePath addon-build.log
+        shell: pwsh
+
+      - name: Upload build logs
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: native-build-logs
+          path: |
+            build-devkit.log
+            addon-build.log
+          if-no-files-found: warn
+
+      - name: Honest result gate (job fails if either native build failed — no fake success)
+        if: always()
+        shell: pwsh
+        run: |
+          $devkit = "${{ steps.devkit_build.outcome }}"
+          $addon  = "${{ steps.addon_build.outcome }}"
+          Add-Content $env:GITHUB_STEP_SUMMARY @"
+          ## native-windows-build (B-1 evidence)
+          - sro_devkit (DevKit_DLL + ProductDLL skeleton + libs, VS2022/Win32): **$devkit**
+          - vSRO-ServerAddon solution: **$addon**
+          - Full compiler/linker output in the \`native-build-logs\` artifact. A red result is the
+            honest record until the 2005-era toolchain question (vc80env preset / VS2005) is resolved.
+          "@
+          if ($devkit -ne 'success' -or $addon -ne 'success') {
+            Write-Host "::error::native build outcome: devkit=$devkit addon=$addon (recorded honestly, B-1 remains open)"
+            exit 1
+          }

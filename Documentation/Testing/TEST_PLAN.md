@@ -25,6 +25,8 @@ dotnet test platform.slnx -c Release --nologo
 
 Workflow safety: top-level `permissions: contents: read` only; no PATs in workflows/logs (harness takes its connection string from the `FILTERDB_CI_CONNECTION` env var, not argv); `concurrency` groups per ref. Repo settings: Actions enabled (default on public repos); `workflow_dispatch` available on the default branch. **B-3**: licensed vSRO client/server binaries are out of scope for hosted CI — self-hosted runner planned.
 
+**First-run observation (2026-12-30, honest):** run `52796169688` (push) and run `52799607472` (workflow_dispatch) were created for head `65ad466`; all three jobs stayed `queued`/`pending` 30+ minutes without runner assignment. Repo settings verified correct (`actions/permissions` enabled=true, `allowed_actions=all`, workflow `active`, no self-hosted runners required). Suspected account-level hosted-runner restriction (new-account review or $0 spending limit — billing endpoint not readable with the current token scope). No run results exist yet; nothing was faked. Job definitions were pre-verified locally where possible (YAML parse, harness compile, fail-closed behavior).
+
 Local pre-verification performed 2026-12-30: workflow YAML parsed (3 jobs, permissions `{contents: read}`); `SqlMigrationExecutor` + harness compile 0 errors; harness `plan` against unreachable server exits **1** with clean `FAILED:` message (fail-closed, no fake success).
 
 ### Platform.Tests — 135 tests (platform @ e8fc43b)
